@@ -17,7 +17,6 @@ export function ProspectsTablePage({
   const [searchQuery, setSearchQuery] = useState('');
   const [cityFilter, setCityFilter] = useState('Toutes');
   const [statusFilter, setStatusFilter] = useState('Tous');
-  const [demoFilter, setDemoFilter] = useState<'all' | 'real' | 'demo'>('all');
   const [sortBy, setSortBy] = useState<'score' | 'confidence' | 'date'>('score');
   const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -34,8 +33,6 @@ export function ProspectsTablePage({
       .filter((p) => {
         if (cityFilter !== 'Toutes' && p.city !== cityFilter) return false;
         if (statusFilter !== 'Tous' && p.status !== statusFilter) return false;
-        if (demoFilter === 'real' && p.is_demo) return false;
-        if (demoFilter === 'demo' && !p.is_demo) return false;
         if (!q) return true;
         return (
           p.company_name.toLowerCase().includes(q) ||
@@ -51,7 +48,7 @@ export function ProspectsTablePage({
         else diff = a.collection_date.localeCompare(b.collection_date);
         return sortDir === 'desc' ? -diff : diff;
       });
-  }, [prospects, searchQuery, cityFilter, statusFilter, demoFilter, sortBy, sortDir]);
+  }, [prospects, searchQuery, cityFilter, statusFilter, sortBy, sortDir]);
 
   const toggleSort = (col: 'score' | 'confidence' | 'date') => {
     if (sortBy === col) {
@@ -196,21 +193,6 @@ export function ProspectsTablePage({
             </option>
           ))}
         </select>
-
-        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md">
-          {(['all', 'real', 'demo'] as const).map((val) => (
-            <button
-              key={val}
-              type="button"
-              onClick={() => setDemoFilter(val)}
-              className={`px-2.5 py-1 text-xs rounded transition-colors whitespace-nowrap ${
-                demoFilter === val ? 'bg-white text-slate-900 font-medium shadow-sm' : 'text-slate-600'
-              }`}
-            >
-              {val === 'all' ? 'Tous' : val === 'real' ? 'Réels' : 'DÉMO'}
-            </button>
-          ))}
-        </div>
       </div>
 
       {/* Bulk action bar */}
@@ -296,6 +278,13 @@ export function ProspectsTablePage({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
+              {filtered.length === 0 && (
+                <tr>
+                  <td colSpan={14} className="p-8 text-center text-xs text-slate-500">
+                    Aucun prospect réel en base pour le moment. Lancez une recherche sur Google Maps (ex. Assurance & Courtage) ou importez un fichier CSV.
+                  </td>
+                </tr>
+              )}
               {filtered.map((p) => (
                 <tr key={p.id} className="hover:bg-slate-50/70 transition-colors">
                   <td className="p-3">

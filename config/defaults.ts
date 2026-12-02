@@ -23,6 +23,7 @@ export interface DefaultSector {
 }
 
 export const DEFAULT_SECTORS: DefaultSector[] = [
+  { name: 'Assurance & Courtage', highInterest: true, placesQueryHint: 'assurance agence assurance courtier mutuelle' },
   { name: 'Clinique & Cabinet médical', highInterest: true, placesQueryHint: 'clinique cabinet médical dentiste' },
   { name: 'Immobilier & Promotion', highInterest: true, placesQueryHint: 'agence immobilière promoteur' },
   { name: 'Hôtellerie & Riad', highInterest: true, placesQueryHint: 'hôtel riad maison d hôtes' },
@@ -36,6 +37,7 @@ export const DEFAULT_SECTORS: DefaultSector[] = [
 ];
 
 export const DEFAULT_KEYWORDS: Array<{ keyword: string; city: string; language: 'fr' | 'ar' | 'darija' }> = [
+  { keyword: 'agence assurance Casablanca', city: 'Casablanca', language: 'fr' },
   { keyword: 'création site web Casablanca', city: 'Casablanca', language: 'fr' },
   { keyword: 'agence web Rabat', city: 'Rabat', language: 'fr' },
   { keyword: 'référencement local Marrakech', city: 'Marrakech', language: 'fr' },

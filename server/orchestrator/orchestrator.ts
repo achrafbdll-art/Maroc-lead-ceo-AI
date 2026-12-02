@@ -51,7 +51,10 @@ function updateJobRecord(
   db.update(jobs).set(values).where(eq(jobs.id, jobId)).run();
 }
 
-export function enqueueSearchOrchestration(input: SearchJobInput): string {
+function createSearchJobRecord(input: SearchJobInput): {
+  jobId: string;
+  initialSteps: AgentStepState[];
+} {
   const jobId = crypto.randomUUID();
   const now = new Date().toISOString();
 
@@ -87,7 +90,22 @@ export function enqueueSearchOrchestration(input: SearchJobInput): string {
     })
     .run();
 
+  return { jobId, initialSteps };
+}
+
+export function isServerlessEnvironment(): boolean {
+  return Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.NETLIFY);
+}
+
+export function enqueueSearchOrchestration(input: SearchJobInput): string {
+  const { jobId, initialSteps } = createSearchJobRecord(input);
   void jobQueue.add(() => executeSearchJob(jobId, input, initialSteps));
+  return jobId;
+}
+
+export async function runSearchOrchestrationNow(input: SearchJobInput): Promise<string> {
+  const { jobId, initialSteps } = createSearchJobRecord(input);
+  await executeSearchJob(jobId, input, initialSteps);
   return jobId;
 }
 
@@ -131,13 +149,33 @@ async function executeSearchJob(
       sector: input.sector,
       keywords: input.keywords,
       maxResults: input.maxResults,
-      useGooglePlaces: input.useGooglePlaces,
       placesQueryHint: sectorRow?.placesQueryHint,
     });
     uncertainties.push(...research.uncertainties);
-    setStep(1, 'done', `${research.candidates.length} candidat(s) collecté(s) via ${research.mode}`);
-    logJobEvent(jobId, 'Agent 1', `${research.candidates.length} candidats via ${research.mode}`, 'info', Date.now() - t1);
+    setStep(1, 'done', `${research.candidates.length} prospect(s) réel(s) collecté(s) (${research.mode})`);
+    logJobEvent(jobId, 'Agent 1', `${research.candidates.length} prospects réels via ${research.mode}`, 'info', Date.now() - t1);
     updateJobRecord(jobId, { progressPercent: 42, steps, uncertainties });
+
+    if (research.candidates.length === 0) {
+      setStep(2, 'done', 'Aucun candidat à vérifier');
+      setStep(3, 'done', 'Aucun audit requis');
+      setStep(4, 'done', 'Aucun scoring requis');
+      setStep(7, 'done', 'Aucun brouillon généré');
+      setStep(10, 'done', 'Contrôle conformité terminé');
+      setStep(99, 'done', 'Aucune validation requise');
+      const emptySummary =
+        'Aucun prospect réel trouvé via Google Places API ou Search Grounding pour ces critères (aucun lead fictif généré).';
+      logJobEvent(jobId, 'Orchestrateur', emptySummary, 'warn');
+      updateJobRecord(jobId, {
+        status: 'done',
+        progressPercent: 100,
+        steps,
+        decisions,
+        uncertainties,
+        resultSummary: emptySummary,
+      });
+      return;
+    }
 
     // Load suppression list + existing prospects for deduplication
     const suppressionRows = db.select().from(suppressionList).all();
@@ -292,7 +330,7 @@ async function executeSearchJob(
 
           const now = new Date().toISOString();
           const initialStatus = verifierOut.requires_human_verification ? 'à vérifier' : 'nouveau';
-          const isDemo = candidate.source_kind === 'mock';
+          const isDemo = false;
 
           db.insert(prospects)
             .values({

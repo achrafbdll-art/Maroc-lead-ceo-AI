@@ -19,7 +19,7 @@ export const ProspectCandidateSchema = z.object({
   professional_email: z.string().nullable(),
   public_source_url: z.string(),
   collection_date: z.string(),
-  source_kind: z.enum(['google_places', 'search_grounding', 'mock']),
+  source_kind: z.enum(['google_places', 'search_grounding']),
 });
 
 export const Agent1InputSchema = z.object({
@@ -27,13 +27,12 @@ export const Agent1InputSchema = z.object({
   sector: z.string(),
   keywords: z.string().default(''),
   maxResults: z.number().int().min(1).max(20).default(10),
-  useGooglePlaces: z.boolean().default(true),
   placesQueryHint: z.string().optional(),
 });
 
 export const Agent1OutputSchema = z.object({
   candidates: z.array(ProspectCandidateSchema),
-  mode: z.enum(['google_places', 'gemini_grounding', 'mock']),
+  mode: z.enum(['google_places', 'gemini_grounding', 'none']),
   uncertainties: z.array(z.string()),
 });
 
@@ -58,57 +57,56 @@ export async function runProspectResearcher(rawInput: Agent1Input): Promise<Agen
   const now = new Date().toISOString();
   const uncertainties: string[] = [];
 
-  if (input.useGooglePlaces) {
-    const queryText = [input.keywords || input.placesQueryHint || input.sector, input.city]
-      .filter(Boolean)
-      .join(' ');
-    const placesRes = await searchGooglePlacesText({
-      textQuery: queryText,
-      city: input.city,
-      languageCode: 'fr',
-      regionCode: 'MA',
-      pageSize: Math.min(20, input.maxResults),
+  // 1. Official Google Places API (New) — real public business listings
+  const queryText = [input.keywords || input.placesQueryHint || input.sector, input.city]
+    .filter(Boolean)
+    .join(' ');
+  const placesRes = await searchGooglePlacesText({
+    textQuery: queryText,
+    city: input.city,
+    languageCode: 'fr',
+    regionCode: 'MA',
+    pageSize: Math.min(20, input.maxResults),
+  });
+
+  if (placesRes.mode === 'google_places_api' && placesRes.places.length > 0) {
+    const candidates = placesRes.places.slice(0, input.maxResults).map((p) => ({
+      company_name: p.companyName,
+      sector: input.sector,
+      city: p.city || input.city,
+      address: p.formattedAddress,
+      lat: p.lat,
+      lng: p.lng,
+      google_place_id: p.googlePlaceId,
+      rating: p.rating,
+      user_rating_count: p.userRatingCount,
+      website: p.website,
+      professional_phone: p.phone,
+      professional_email: null, // Google Places API does not provide emails; never hallucinate
+      public_source_url: p.googleMapsUri,
+      collection_date: now,
+      source_kind: 'google_places' as const,
+    }));
+
+    uncertainties.push(
+      'Google Places API (New) ne fournit pas d’adresse email publique : le champ email reste null jusqu’à vérification sur le site officiel.'
+    );
+
+    return prospectResearcherAgent.outputSchema.parse({
+      candidates,
+      mode: 'google_places',
+      uncertainties,
     });
-
-    if (placesRes.mode === 'google_places_api' && placesRes.places.length > 0) {
-      const candidates = placesRes.places.slice(0, input.maxResults).map((p) => ({
-        company_name: p.companyName,
-        sector: input.sector,
-        city: p.city || input.city,
-        address: p.formattedAddress,
-        lat: p.lat,
-        lng: p.lng,
-        google_place_id: p.googlePlaceId,
-        rating: p.rating,
-        user_rating_count: p.userRatingCount,
-        website: p.website,
-        professional_phone: p.phone,
-        professional_email: null, // Google Places API does not provide emails; never hallucinate
-        public_source_url: p.googleMapsUri,
-        collection_date: now,
-        source_kind: 'google_places' as const,
-      }));
-
-      uncertainties.push(
-        'Google Places API (New) ne fournit pas d’adresse email publique : le champ email reste null jusqu’à vérification sur le site officiel.'
-      );
-
-      return prospectResearcherAgent.outputSchema.parse({
-        candidates,
-        mode: 'google_places',
-        uncertainties,
-      });
-    }
-
-    if (placesRes.errorCode === 'QUOTA_EXCEEDED') {
-      throw new Error(`GMP_QUOTA_EXCEEDED:${placesRes.errorMessage}`);
-    }
-    if (placesRes.errorMessage) {
-      uncertainties.push(`Google Places API : ${placesRes.errorMessage}`);
-    }
   }
 
-  // Fallback to Gemini Google Search Grounding if configured
+  if (placesRes.errorCode === 'QUOTA_EXCEEDED') {
+    throw new Error(`GMP_QUOTA_EXCEEDED:${placesRes.errorMessage}`);
+  }
+  if (placesRes.errorMessage) {
+    uncertainties.push(`Google Places API : ${placesRes.errorMessage}`);
+  }
+
+  // 2. Real-time Gemini Google Search Grounding (if configured)
   if (isGeminiConfigured()) {
     try {
       const prompt = `Trouve jusqu'à ${Math.min(8, input.maxResults)} entreprises publiques réelles dans le secteur "${input.sector}" à "${input.city}" (Maroc). Mots-clés: ${input.keywords || input.sector}. Retourne uniquement des entreprises vérifiables avec leur URL source publique. N'invente aucune coordonnée manquante.`;
@@ -150,31 +148,13 @@ export async function runProspectResearcher(rawInput: Agent1Input): Promise<Agen
     }
   }
 
-  // Explicit MOCK simulation when neither Places nor Gemini produces results
-  const cityObj = DEFAULT_CITIES.find((c) => c.name.toLowerCase() === input.city.toLowerCase()) || DEFAULT_CITIES[0];
-  const count = Math.min(4, input.maxResults);
-  const mockCandidates = Array.from({ length: count }).map((_, idx) => ({
-    company_name: `${input.sector.split('&')[0].trim()} ${input.city} Exemple ${idx + 1} [DÉMO]`,
-    sector: input.sector,
-    city: input.city,
-    address: `Quartier Centre ${idx + 1}, ${input.city}`,
-    lat: Number((cityObj.lat + (idx - 1.5) * 0.008).toFixed(5)),
-    lng: Number((cityObj.lng + (idx - 1.5) * 0.007).toFixed(5)),
-    google_place_id: null,
-    rating: idx % 2 === 0 ? 4.2 : null,
-    user_rating_count: idx % 2 === 0 ? 10 + idx * 3 : null,
-    website: idx % 2 === 0 ? null : `https://exemple-${idx + 1}-demo.ma`,
-    professional_phone: idx % 3 === 0 ? null : `+212 522 00 11 2${idx}`,
-    professional_email: null,
-    public_source_url: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${input.sector} ${input.city}`)}`,
-    collection_date: now,
-    source_kind: 'mock' as const,
-  }));
-
-  uncertainties.push('Mode MOCK activé : aucune clé API live disponible ou aucun résultat retourné — données de démonstration uniquement.');
+  // No mock leads: return empty list when no real live results could be fetched
+  uncertainties.push(
+    'Aucun prospect réel retourné par Google Places API ni par Google Search Grounding pour cette requête (aucun lead fictif généré).'
+  );
   return prospectResearcherAgent.outputSchema.parse({
-    candidates: mockCandidates,
-    mode: 'mock',
+    candidates: [],
+    mode: 'none',
     uncertainties,
   });
 }

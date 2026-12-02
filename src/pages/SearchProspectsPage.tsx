@@ -32,13 +32,12 @@ export function SearchProspectsPage({
 }) {
   const [mode, setMode] = useState<'places' | 'pipeline'>('places');
   const [city, setCity] = useState(cities[0]?.name || 'Casablanca');
-  const [sector, setSector] = useState(sectors[0]?.name || 'Clinique & Cabinet médical');
+  const [sector, setSector] = useState(sectors[0]?.name || 'Assurance & Courtage');
   const [keywords, setKeywords] = useState('');
   const [language, setLanguage] = useState<SupportedLanguage>('fr');
   const [maxResults, setMaxResults] = useState(10);
   const [minScore, setMinScore] = useState(40);
   const [priority, setPriority] = useState<'haute' | 'moyenne' | 'basse'>('haute');
-  const [useGooglePlaces, setUseGooglePlaces] = useState(true);
 
   // Direct Google Places search state
   const [placesLoading, setPlacesLoading] = useState(false);
@@ -182,11 +181,20 @@ export function SearchProspectsPage({
           maxResults,
           minScore,
           priority,
-          useGooglePlaces,
         }),
       });
-      const json = (await res.json()) as { jobId?: string; error?: string };
-      if (res.ok && json.jobId) {
+      const json = (await res.json()) as {
+        jobId?: string;
+        job?: JobRecord | null;
+        logs?: JobLogEntry[];
+        error?: string;
+      };
+      if (res.ok && json.job) {
+        setActiveJobId(null);
+        setJobData(json.job);
+        setJobLogs(json.logs || []);
+        onProspectImported();
+      } else if (res.ok && json.jobId) {
         setActiveJobId(json.jobId);
       } else {
         setPlacesError(json.error || 'Impossible de démarrer l’orchestrateur.');
@@ -352,15 +360,9 @@ export function SearchProspectsPage({
 
           <div className="flex items-center gap-3 lg:col-start-4 justify-end">
             {mode === 'pipeline' && (
-              <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={useGooglePlaces}
-                  onChange={(e) => setUseGooglePlaces(e.target.checked)}
-                  className="rounded border-slate-300"
-                />
-                Source Google Places
-              </label>
+              <span className="text-[11px] text-slate-500">
+                Sources réelles uniquement (Google Places & Search Grounding)
+              </span>
             )}
             <button
               type="submit"

@@ -34,7 +34,11 @@ import { runOutreachDrafter } from '../agents/07-outreach-drafter.ts';
 import { runEthicalPopularity } from '../agents/08-ethical-popularity.ts';
 import { runSeoTracker } from '../agents/09-seo-tracker.ts';
 import { containsBlackHatDirective, runQaCompliance } from '../agents/10-qa-compliance.ts';
-import { enqueueSearchOrchestration } from '../orchestrator/orchestrator.ts';
+import {
+  enqueueSearchOrchestration,
+  isServerlessEnvironment,
+  runSearchOrchestrationNow,
+} from '../orchestrator/orchestrator.ts';
 import { computeCommercialScore } from '../orchestrator/scoringEngine.ts';
 import { exportProspectsToCsv, parseCsvLine } from '../services/csv.ts';
 import {
@@ -133,7 +137,7 @@ apiRouter.get('/integrations', (_req, res) => {
       details: hasMaps
         ? 'Clé Google Maps Platform active (carte interactive + Text Search Places API New).'
         : 'Aucune clé Google Maps configurée.',
-      alternative: 'Import CSV manuel / Données DÉMO',
+      alternative: 'Import CSV manuel de prospects réels',
     },
     {
       id: 'gemini-api',
@@ -525,10 +529,43 @@ apiRouter.post('/places/import', async (req, res) => {
 });
 
 // Multi-agent orchestration jobs
-apiRouter.post('/jobs', (req, res) => {
+apiRouter.post('/jobs', async (req, res) => {
   const parsed = SearchJobInputSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Paramètres de recherche invalides', details: parsed.error.flatten() });
+    return;
+  }
+
+  if (isServerlessEnvironment()) {
+    const jobId = await runSearchOrchestrationNow(parsed.data);
+    const job = db.select().from(jobs).where(eq(jobs.id, jobId)).get();
+    const logs = db
+      .select()
+      .from(jobLogs)
+      .where(eq(jobLogs.jobId, jobId))
+      .orderBy(desc(jobLogs.createdAt))
+      .all();
+
+    res.status(200).json({
+      jobId,
+      job: job
+        ? {
+            id: job.id,
+            type: job.type,
+            status: job.status,
+            progressPercent: job.progressPercent,
+            input: safeJsonParse(job.inputJson, {}),
+            steps: safeJsonParse(job.stepsJson, []),
+            decisions: safeJsonParse(job.decisionsJson, []),
+            uncertainties: safeJsonParse(job.uncertaintiesJson, []),
+            tokenUsage: safeJsonParse(job.tokenUsageJson, { promptTokens: 0, outputTokens: 0, mode: 'mock' }),
+            resultSummary: job.resultSummary,
+            createdAt: job.createdAt,
+            updatedAt: job.updatedAt,
+          }
+        : null,
+      logs,
+    });
     return;
   }
 

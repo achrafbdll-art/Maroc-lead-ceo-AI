@@ -1,17 +1,48 @@
 import Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import * as schema from './schema.ts';
 
-const dataDir = path.resolve(process.cwd(), 'data');
-if (!fs.existsSync(dataDir)) {
-  fs.mkdirSync(dataDir, { recursive: true });
+function resolveDataDir(): string {
+  if (process.env.SQLITE_DB_DIR) {
+    return path.resolve(process.env.SQLITE_DB_DIR);
+  }
+  const isServerless = Boolean(
+    process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.NETLIFY
+  );
+  if (isServerless) {
+    const tmpDir = path.join(os.tmpdir(), 'maroc-lead-seo-data');
+    if (!fs.existsSync(tmpDir)) {
+      fs.mkdirSync(tmpDir, { recursive: true });
+    }
+    return tmpDir;
+  }
+  const localDir = path.resolve(process.cwd(), 'data');
+  try {
+    if (!fs.existsSync(localDir)) {
+      fs.mkdirSync(localDir, { recursive: true });
+    }
+    fs.accessSync(localDir, fs.constants.W_OK);
+    return localDir;
+  } catch {
+    const tmpDir = path.join(os.tmpdir(), 'maroc-lead-seo-data');
+    if (!fs.existsSync(tmpDir)) {
+      fs.mkdirSync(tmpDir, { recursive: true });
+    }
+    return tmpDir;
+  }
 }
 
+const dataDir = resolveDataDir();
 const dbPath = path.join(dataDir, 'maroc_lead_seo.db');
 export const sqlite = new Database(dbPath);
-sqlite.pragma('journal_mode = WAL');
+try {
+  sqlite.pragma('journal_mode = WAL');
+} catch {
+  // Fallback safely if filesystem does not support WAL shared memory
+}
 sqlite.pragma('foreign_keys = ON');
 
 // Ensure all 14 tables exist without requiring external migration steps

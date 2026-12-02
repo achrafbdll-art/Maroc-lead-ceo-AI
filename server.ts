@@ -1,24 +1,12 @@
-import 'dotenv/config';
-import cors from 'cors';
-import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
-import { seedDatabaseIfEmpty } from './db/seed.ts';
-import { createSimpleRateLimiter } from './server/middleware/security.ts';
-import { apiRouter } from './server/routes/api.ts';
+import express from 'express';
+import { createApp } from './server/app.ts';
 import { logger } from './server/services/logger.ts';
 
 async function startServer() {
-  seedDatabaseIfEmpty();
-
-  const app = express();
+  const app = createApp();
   const port = Number(process.env.PORT || 3000);
-
-  const allowedOrigins = process.env.APP_URL ? [process.env.APP_URL, 'http://localhost:3000'] : true;
-  app.use(cors({ origin: allowedOrigins }));
-  app.use(express.json({ limit: '2mb' }));
-  app.use('/api', createSimpleRateLimiter(60_000, 180));
-  app.use('/api', apiRouter);
 
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {
