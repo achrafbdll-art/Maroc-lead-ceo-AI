@@ -1,0 +1,6 @@
+{
+  "name": "Maroc Lead & Local SEO AI",
+  "description": "Plateforme multi-agents de prospection B2B éthique, audit web et SEO local au Maroc conforme à la Loi 09-08.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
